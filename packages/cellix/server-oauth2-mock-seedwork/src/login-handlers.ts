@@ -298,7 +298,7 @@ export function createLoginHandlers(deps: LoginHandlerDeps): {
 								.send(buildSignupHtml({ issuerBaseUrl, nonce: signupNonce, username, email, given_name, family_name, error: 'A user with that username already exists. Please choose a different username.' }));
 							return;
 						}
-						res.status(409).json({ error: 'user_exists', error_description: message });
+						res.status(409).json({ error: 'user_exists', error_description: 'A user with that username already exists.' });
 						return;
 					}
 					res.status(500).send('Signup failed');
