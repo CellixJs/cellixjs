@@ -29,7 +29,7 @@ Feature: Video Viewing Resolvers
   Scenario: Resolving a video's viewings
     When I resolve myViewing and viewings for video "video-1"
     Then myViewing should be the caller's viewing as member "member-1"
-    And viewings should be the viewings the caller may see
+    And viewings should be whatever the viewing service returns for "video-1"
 
   Scenario: Resolving myViewing without a member
     Given a signed-in user whose request is not acting as a member

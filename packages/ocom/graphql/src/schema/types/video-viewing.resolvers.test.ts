@@ -116,7 +116,7 @@ test.for(feature, ({ Scenario, Background, BeforeEachScenario }) => {
 			expect(viewingService.queryMine).toHaveBeenCalledWith({ videoId: 'video-1', memberId: 'member-1' });
 			expect(mine).toEqual({ id: 'viewing-1', memberId: 'member-1' });
 		});
-		And('viewings should be the viewings the caller may see', () => {
+		And('viewings should be whatever the viewing service returns for "video-1"', () => {
 			expect(viewingService.queryByVideo).toHaveBeenCalledWith({ videoId: 'video-1' });
 			expect(result).toEqual([{ id: 'viewing-1' }, { id: 'viewing-2' }]);
 		});
