@@ -34,7 +34,7 @@
 		"@graphql-tools/schema": "^10.0.25",
 		"@graphql-tools/utils": "^10.0.13",
 		"graphql": "^16.10.0",
-		"graphql-scalars": "^1.24.2"
+		"graphql-scalars": "^2.0.1"
 	},
 	"devDependencies": {
 		"@amiceli/vitest-cucumber": "^6.3.0",

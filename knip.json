@@ -52,7 +52,8 @@
 		},
 		"packages/cellix/ui-core": {
 			"entry": ["src/index.ts", "src/video-player/index.ts", "scripts/*.ts"],
-			"project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts"]
+			"project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts"],
+			"ignoreDependencies": ["shaka-player"]
 		},
 		"packages/ocom/data-sources-mongoose-models": {
 			"entry": ["src/index.ts", "src/models/**/*.model.ts"],

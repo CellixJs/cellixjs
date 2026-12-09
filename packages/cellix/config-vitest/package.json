@@ -19,5 +19,8 @@
 		"@vitest/browser-playwright": "catalog:",
 		"typescript": "catalog:",
 		"vitest": "catalog:"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:"
 	}
 }
