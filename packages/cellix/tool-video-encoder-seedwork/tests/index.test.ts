@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { DownloadBlobToFileRequest, UploadFileBlobRequest } from '@cellix/service-blob-storage';
-import { type EncodeVideoRequest, ServiceVideoEncoding, VideoEncodingError, type VideoEncodingProgress } from '@cellix/tool-video-encoder-seedwork';
+import { blobEncodeJob, type EncodeVideoRequest, ServiceVideoEncoding, VideoEncodingError, type VideoEncodingProgress } from '@cellix/tool-video-encoder-seedwork';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
@@ -229,9 +229,10 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 	let tools: ReturnType<typeof createTools>;
 	let blobStorage: ReturnType<typeof createBlobStorage>;
 	let workingDirectory: string;
+	const job = (jobRequest: EncodeVideoRequest = request) => blobEncodeJob(blobStorage, jobRequest);
 
 	async function startService(overrides: Partial<ConstructorParameters<typeof ServiceVideoEncoding>[0]> = {}) {
-		const service = new ServiceVideoEncoding({ blobStorage, workingDirectory, ...overrides });
+		const service = new ServiceVideoEncoding({ workingDirectory, ...overrides });
 		await service.startUp();
 		return service;
 	}
@@ -252,7 +253,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			blobStorage.downloadToFile.mockRejectedValueOnce(Object.assign(new Error('Server busy'), { statusCode: 503 }));
 			const service = await startService();
 
-			const error = await expectEncodingError(service.encode(request), 'storage-failed');
+			const error = await expectEncodingError(service.encode(job()), 'storage-failed');
 
 			expect(error).toBeInstanceOf(Error);
 			expect(error.name).toBe('VideoEncodingError');
@@ -263,7 +264,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 
 	describe('ServiceVideoEncoding.startUp', () => {
 		it('verifies ffmpeg, ffprobe, and packager and resolves to the service', async () => {
-			const service = new ServiceVideoEncoding({ blobStorage });
+			const service = new ServiceVideoEncoding();
 
 			await expect(service.startUp()).resolves.toBe(service);
 			expect(tools.calls.map((call) => [call.command, ...call.args].join(' '))).toEqual(
@@ -290,7 +291,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 		it('rejects with tool-unavailable when an executable cannot be spawned', async () => {
 			tools.toolNames.packager = 'not-the-configured-packager';
 
-			const error = await expectEncodingError(new ServiceVideoEncoding({ blobStorage }).startUp(), 'tool-unavailable');
+			const error = await expectEncodingError(new ServiceVideoEncoding().startUp(), 'tool-unavailable');
 			expect(error.message).toContain('packager');
 		});
 
@@ -300,34 +301,31 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 				process.exit(0);
 			};
 
-			const error = await expectEncodingError(new ServiceVideoEncoding({ blobStorage }).startUp(), 'tool-unavailable');
+			const error = await expectEncodingError(new ServiceVideoEncoding().startUp(), 'tool-unavailable');
 			expect(error.message).toContain('libx264');
 		});
 
 		it('rejects with tool-unavailable when a version check exits with an error', async () => {
 			tools.scripts.ffprobe = (_call, process) => process.exit(1, 'dyld: Library not loaded');
 
-			const error = await expectEncodingError(new ServiceVideoEncoding({ blobStorage }).startUp(), 'tool-unavailable');
+			const error = await expectEncodingError(new ServiceVideoEncoding().startUp(), 'tool-unavailable');
 			expect(error.message).toContain('dyld: Library not loaded');
 		});
 	});
 
 	describe('ServiceVideoEncoding.encode', () => {
 		it('rejects when called before startUp', async () => {
-			await expect(new ServiceVideoEncoding({ blobStorage }).encode(request)).rejects.toThrow('not started');
+			await expect(new ServiceVideoEncoding().encode(job())).rejects.toThrow('not started');
 		});
 
 		it('encodes the full ladder, packages DASH and HLS, and uploads the output under the prefix', async () => {
 			tools.probe({ width: 1920, height: 1080, subtitles: [{ codec: 'subrip', language: 'eng' }] });
 			const service = await startService();
 
-			const result = await service.encode(request);
+			const result = await service.encode(job());
 
 			expect(result).toEqual({
-				manifests: {
-					dash: { containerName: 'videos', blobName: 'abc123/manifest.mpd' },
-					hls: { containerName: 'videos', blobName: 'abc123/master.m3u8' },
-				},
+				manifests: { dash: 'manifest.mpd', hls: 'master.m3u8' },
 				durationSeconds: 10,
 				renditions: [
 					{ width: 1920, height: 1080, videoBitrateKbps: 5000 },
@@ -356,11 +354,33 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			expect(blobStorage.uploads.slice(-2).map((upload) => upload.blobName)).toEqual(['abc123/manifest.mpd', 'abc123/master.m3u8']);
 		});
 
+		it('encodes a local file into an output directory with no blob storage', async () => {
+			const sourcePath = join(workingDirectory, 'raw.mov');
+			await writeFile(sourcePath, 'source-bytes');
+			const service = await startService({ workingDirectory: join(workingDirectory, 'work') });
+			let received: { files: string[]; mpd: string } | undefined;
+
+			const result = await service.encode({
+				getSourceFile: async () => sourcePath,
+				onEncoded: async (outputDir) => {
+					const entries = await readdir(outputDir, { recursive: true });
+					received = { files: entries.map(String), mpd: await readFile(join(outputDir, 'manifest.mpd'), 'utf8') };
+				},
+			});
+
+			expect(argAfter(tools.encodeCall()?.args ?? [], '-i')).toBe(sourcePath);
+			expect(received?.files).toEqual(expect.arrayContaining(['manifest.mpd', 'master.m3u8', join('video', '1080', 'init.mp4')]));
+			expect(received?.mpd).toBe('<MPD/>');
+			expect(result.manifests).toEqual({ dash: 'manifest.mpd', hls: 'master.m3u8' });
+			expect(blobStorage.downloadToFile).not.toHaveBeenCalled();
+			expect(blobStorage.uploadFile).not.toHaveBeenCalled();
+		});
+
 		it('encodes each rung as H.264 with 2-second keyframes and one AAC stereo track', async () => {
 			tools.probe({ width: 1920, height: 1080 });
 			const service = await startService();
 
-			await service.encode(request);
+			await service.encode(job());
 
 			const args = tools.encodeCall()?.args.join(' ') ?? '';
 			expect(args).toContain('[0:v:0]split=4[s0][s1][s2][s3]');
@@ -377,7 +397,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			tools.probe({ width: 1280, height: 720 });
 			const service = await startService();
 
-			const result = await service.encode(request);
+			const result = await service.encode(job());
 
 			expect(result.renditions.map((rendition) => rendition.height)).toEqual([720, 480, 360]);
 		});
@@ -386,7 +406,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			tools.probe({ width: 1080, height: 1920 });
 			const service = await startService();
 
-			const result = await service.encode(request);
+			const result = await service.encode(job());
 
 			expect(result.renditions[0]).toEqual({ width: 1080, height: 1920, videoBitrateKbps: 5000 });
 			expect(result.renditions[3]).toEqual({ width: 360, height: 640, videoBitrateKbps: 800 });
@@ -396,7 +416,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			tools.probe({ width: 1920, height: 1080, rotation: -90 });
 			const service = await startService();
 
-			const result = await service.encode(request);
+			const result = await service.encode(job());
 
 			expect(result.renditions[0]).toEqual({ width: 1080, height: 1920, videoBitrateKbps: 5000 });
 		});
@@ -405,7 +425,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			tools.probe({ width: 321, height: 241 });
 			const service = await startService();
 
-			const result = await service.encode(request);
+			const result = await service.encode(job());
 
 			expect(result.renditions).toEqual([{ width: 320, height: 240, videoBitrateKbps: 800 }]);
 			expect(tools.encodeCall()?.args.join(' ')).toContain('[0:v:0]scale=320:240,setsar=1[v0]');
@@ -415,7 +435,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			tools.probe({ audio: false });
 			const service = await startService();
 
-			const result = await service.encode(request);
+			const result = await service.encode(job());
 
 			expect(result.hasAudio).toBe(false);
 			expect(tools.encodeCall()?.args).not.toContain('0:a:0');
@@ -428,7 +448,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			});
 			const service = await startService();
 
-			const result = await service.encode(request);
+			const result = await service.encode(job());
 
 			expect(result.textTracks).toEqual([{ language: 'spa' }, { language: 'und' }]);
 			const args = tools.encodeCall()?.args.join(' ') ?? '';
@@ -443,24 +463,24 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 		it('adds a trailing slash to a prefix that lacks one', async () => {
 			const service = await startService();
 
-			const result = await service.encode({ ...request, destination: { containerName: 'videos', prefix: 'abc123' } });
+			await service.encode(job({ ...request, destination: { containerName: 'videos', prefix: 'abc123' } }));
 
-			expect(result.manifests.dash.blobName).toBe('abc123/manifest.mpd');
+			expect(blobStorage.uploads.map((upload) => upload.blobName)).toContain('abc123/manifest.mpd');
 		});
 
 		it('writes to the container root when the prefix is empty', async () => {
 			const service = await startService();
 
-			const result = await service.encode({ ...request, destination: { containerName: 'videos', prefix: '' } });
+			await service.encode(job({ ...request, destination: { containerName: 'videos', prefix: '' } }));
 
-			expect(result.manifests.hls.blobName).toBe('master.m3u8');
+			expect(blobStorage.uploads.map((upload) => upload.blobName)).toContain('master.m3u8');
 		});
 
 		it('reports progress for every stage in order', async () => {
 			const service = await startService();
 			const updates: VideoEncodingProgress[] = [];
 
-			await service.encode(request, { onProgress: (progress) => updates.push(progress) });
+			await service.encode(job(), { onProgress: (progress) => updates.push(progress) });
 
 			const stages = [...new Set(updates.map((update) => update.stage))];
 			expect(stages).toEqual(['downloading', 'probing', 'encoding', 'packaging', 'uploading']);
@@ -478,7 +498,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			const service = await startService();
 
 			await expect(
-				service.encode(request, {
+				service.encode(job(), {
 					onProgress: () => {
 						throw new Error('listener failure');
 					},
@@ -488,20 +508,20 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 
 		it('removes its temporary files after success and after failure', async () => {
 			const service = await startService();
-			await service.encode(request);
+			await service.encode(job());
 			expect(await readdir(workingDirectory)).toEqual([]);
 
 			tools.scripts.packager = (_call, process) => process.exit(1, 'packaging error');
-			await expectEncodingError(service.encode(request), 'packaging-failed');
+			await expectEncodingError(service.encode(job()), 'packaging-failed');
 			expect(await readdir(workingDirectory)).toEqual([]);
 		});
 
 		it('runs concurrent jobs in separate temporary directories', async () => {
 			const service = await startService();
 
-			const results = await Promise.all([service.encode(request), service.encode({ ...request, destination: { containerName: 'videos', prefix: 'other/' } })]);
+			await Promise.all([service.encode(job()), service.encode(job({ ...request, destination: { containerName: 'videos', prefix: 'other/' } }))]);
 
-			expect(results.map((result) => result.manifests.dash.blobName)).toEqual(['abc123/manifest.mpd', 'other/manifest.mpd']);
+			expect(blobStorage.uploads.map((upload) => upload.blobName)).toEqual(expect.arrayContaining(['abc123/manifest.mpd', 'other/manifest.mpd']));
 			const workDirs = new Set(tools.calls.filter((call) => call.args.includes('-filter_complex')).map((call) => dirname(argAfter(call.args, '-i') ?? '')));
 			expect(workDirs.size).toBe(2);
 		});
@@ -510,7 +530,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 			it('rejects with source-not-found when the source blob does not exist', async () => {
 				const service = await startService();
 
-				await expectEncodingError(service.encode({ ...request, source: { containerName: 'uploads', blobName: 'raw/missing.mov' } }), 'source-not-found');
+				await expectEncodingError(service.encode(job({ ...request, source: { containerName: 'uploads', blobName: 'raw/missing.mov' } })), 'source-not-found');
 				expect(blobStorage.uploads).toEqual([]);
 			});
 
@@ -518,7 +538,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 				blobStorage.downloadToFile.mockRejectedValueOnce(Object.assign(new Error('Server busy'), { statusCode: 503 }));
 				const service = await startService();
 
-				const error = await expectEncodingError(service.encode(request), 'storage-failed');
+				const error = await expectEncodingError(service.encode(job()), 'storage-failed');
 				expect(error.cause).toMatchObject({ statusCode: 503 });
 			});
 
@@ -526,7 +546,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 				const service = await startService();
 				tools.scripts.ffprobe = (_call, process) => process.exit(1, 'Invalid data found when processing input');
 
-				const error = await expectEncodingError(service.encode(request), 'unsupported-source');
+				const error = await expectEncodingError(service.encode(job()), 'unsupported-source');
 				expect(error.message).toContain('Invalid data found when processing input');
 			});
 
@@ -534,21 +554,21 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 				tools.probe({ video: false });
 				const service = await startService();
 
-				await expectEncodingError(service.encode(request), 'unsupported-source');
+				await expectEncodingError(service.encode(job()), 'unsupported-source');
 			});
 
 			it('rejects with unsupported-source when the source has no known duration', async () => {
 				tools.probe({ duration: 'N/A' });
 				const service = await startService();
 
-				await expectEncodingError(service.encode(request), 'unsupported-source');
+				await expectEncodingError(service.encode(job()), 'unsupported-source');
 			});
 
 			it('rejects with encode-failed and includes ffmpeg error output', async () => {
 				const service = await startService();
 				tools.scripts.ffmpeg = (_call, process) => process.exit(1, 'Error while decoding stream #0:0');
 
-				const error = await expectEncodingError(service.encode(request), 'encode-failed');
+				const error = await expectEncodingError(service.encode(job()), 'encode-failed');
 				expect(error.message).toContain('Error while decoding stream #0:0');
 				expect(blobStorage.uploads).toEqual([]);
 			});
@@ -557,7 +577,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 				const service = await startService();
 				tools.scripts.packager = (_call, process) => process.exit(1, 'Segment duration mismatch');
 
-				const error = await expectEncodingError(service.encode(request), 'packaging-failed');
+				const error = await expectEncodingError(service.encode(job()), 'packaging-failed');
 				expect(error.message).toContain('Segment duration mismatch');
 				expect(blobStorage.uploads).toEqual([]);
 			});
@@ -572,7 +592,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 					return Promise.resolve({} as never);
 				});
 
-				await expectEncodingError(service.encode(request), 'storage-failed');
+				await expectEncodingError(service.encode(job()), 'storage-failed');
 				expect(blobStorage.uploads.map((upload) => upload.blobName)).not.toContain('abc123/manifest.mpd');
 				expect(blobStorage.uploads.map((upload) => upload.blobName)).not.toContain('abc123/master.m3u8');
 			});
@@ -584,7 +604,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 				const controller = new AbortController();
 				controller.abort();
 
-				await expectEncodingError(service.encode(request, { signal: controller.signal }), 'aborted');
+				await expectEncodingError(service.encode(job(), { signal: controller.signal }), 'aborted');
 				expect(blobStorage.downloadToFile).not.toHaveBeenCalled();
 			});
 
@@ -595,7 +615,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 					controller.abort();
 				};
 
-				await expectEncodingError(service.encode(request, { signal: controller.signal }), 'aborted');
+				await expectEncodingError(service.encode(job(), { signal: controller.signal }), 'aborted');
 				expect(tools.processes.at(-1)?.killed).toBe(true);
 				expect(await readdir(workingDirectory)).toEqual([]);
 			});
@@ -610,7 +630,7 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 					return Promise.reject(new Error('The operation was aborted.'));
 				});
 
-				await expectEncodingError(service.encode(request, { signal: controller.signal }), 'aborted');
+				await expectEncodingError(service.encode(job(), { signal: controller.signal }), 'aborted');
 				expect(transferSignals.length).toBeGreaterThan(0);
 				expect(transferSignals.every((signal) => signal?.aborted)).toBe(true);
 				expect(blobStorage.downloadToFile.mock.calls[0]?.[0].abortSignal).toBeInstanceOf(AbortSignal);
@@ -624,12 +644,12 @@ describe('@cellix/tool-video-encoder-seedwork public contract', () => {
 				});
 				tools.scripts.ffmpeg = () => encodeStarted();
 
-				const job = expectEncodingError(service.encode(request), 'aborted');
+				const running = expectEncodingError(service.encode(job()), 'aborted');
 				await started;
 				await service.shutDown();
 
-				await job;
-				await expect(service.encode(request)).rejects.toThrow('not started');
+				await running;
+				await expect(service.encode(job())).rejects.toThrow('not started');
 			});
 		});
 	});

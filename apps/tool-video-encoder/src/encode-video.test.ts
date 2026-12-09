@@ -1,3 +1,4 @@
+import type { EncodeVideoJob } from '@cellix/tool-video-encoder-seedwork';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EncoderApiClient } from './api-client.ts';
 
@@ -42,7 +43,7 @@ describe('encodeVideo', () => {
 	it('starts, encodes into the API destination, and records the result with relative manifest paths', async () => {
 		const api = makeApi();
 		encode.mockResolvedValue({
-			manifests: { dash: { containerName: 'videos-c1', blobName: 'v1/manifest.mpd' }, hls: { containerName: 'videos-c1', blobName: 'v1/master.m3u8' } },
+			manifests: { dash: 'manifest.mpd', hls: 'master.m3u8' },
 			durationSeconds: 912.4,
 			renditions: [
 				{ width: 1080, height: 1920, videoBitrateKbps: 5000 },
@@ -56,7 +57,7 @@ describe('encodeVideo', () => {
 
 		expect(api.startEncoding).toHaveBeenCalledWith('v1');
 		expect(startUp).toHaveBeenCalledWith(expect.objectContaining({ ffmpegPath: '/opt/ffmpeg' }));
-		expect(encode).toHaveBeenCalledWith(expect.objectContaining({ destination: { containerName: 'videos-c1', prefix: 'v1/' } }), {});
+		expect(encode).toHaveBeenCalledWith(expect.objectContaining({ getSourceFile: expect.any(Function), onEncoded: expect.any(Function) }), {});
 		expect(api.recordSucceeded).toHaveBeenCalledWith('v1', { dashManifestPath: 'manifest.mpd', hlsManifestPath: 'master.m3u8', durationSeconds: 912.4, renditionHeights: [1080, 720] });
 		expect(shutDown).toHaveBeenCalled();
 	});
@@ -93,13 +94,10 @@ describe('encodeVideo', () => {
 	it('routes blob transfers through the links issued when encoding starts', async () => {
 		const api = makeApi();
 		const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 404 })));
-		encode.mockImplementation(async () => {
-			const options = startUp.mock.calls[0]?.[0] as { blobStorage: { downloadToFile: (request: object) => Promise<void> } };
-			await options.blobStorage.downloadToFile({ containerName: 'source', blobName: 'source', filePath: '/tmp/never-written' });
-		});
+		encode.mockImplementation((job: EncodeVideoJob) => job.getSourceFile({ workDir: '/tmp/never-written', signal: new AbortController().signal }));
 
-		await expect(encodeVideo({ api, videoId: 'v1', fetch: fetchMock as unknown as typeof fetch })).rejects.toMatchObject({ statusCode: 404 });
-		expect(fetchMock).toHaveBeenCalledWith('https://s/src?sig', {});
+		await expect(encodeVideo({ api, videoId: 'v1', fetch: fetchMock as unknown as typeof fetch })).rejects.toMatchObject({ code: 'source-not-found', cause: { statusCode: 404 } });
+		expect(fetchMock).toHaveBeenCalledWith('https://s/src?sig', { signal: expect.any(AbortSignal) });
 	});
 
 	it('does not record errors that are not encoding errors', async () => {

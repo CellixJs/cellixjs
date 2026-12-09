@@ -1,6 +1,22 @@
+/**
+ * Builds an `EncodeVideoJob` that downloads the source blob and uploads the
+ * output under a destination prefix, manifests last.
+ *
+ * @example
+ * ```ts
+ * await encoder.encode(
+ *   blobEncodeJob(blobStorage, {
+ *     source: { containerName: 'uploads', blobName: 'raw/abc123.mov' },
+ *     destination: { containerName: 'videos', prefix: 'abc123/' },
+ *   }),
+ * );
+ * ```
+ */
+export { blobEncodeJob } from './blob-encode-job.ts';
 export type {
 	EncodedRendition,
 	EncodedTextTrack,
+	EncodeVideoJob,
 	EncodeVideoOptions,
 	EncodeVideoRequest,
 	EncodeVideoResult,
@@ -18,6 +34,10 @@ export type {
  * code is `tool-unavailable` otherwise. `shutDown()` aborts any jobs still
  * running.
  *
+ * Encoding never touches storage: each job supplies the source file and
+ * receives the output directory. Use `blobEncodeJob` to read from and write
+ * to blob storage.
+ *
  * Each job encodes the source into the default ladder (1080p, 720p, 480p,
  * 360p at 5000, 2800, 1400, and 800 kbps), keeping only rungs no larger than
  * the source, plus one 128 kbps stereo AAC track and a WebVTT track for each
@@ -28,17 +48,17 @@ export type {
  *
  * @example
  * ```ts
- * const encoder = await new ServiceVideoEncoding({ blobStorage }).startUp();
+ * const encoder = await new ServiceVideoEncoding({}).startUp();
  *
  * const result = await encoder.encode(
  *   {
- *     source: { containerName: 'uploads', blobName: 'raw/abc123.mov' },
- *     destination: { containerName: 'videos', prefix: 'abc123/' },
+ *     getSourceFile: async () => '/videos/raw.mov',
+ *     onEncoded: (outputDir) => cp(outputDir, './out', { recursive: true }),
  *   },
  *   { onProgress: ({ stage, percent }) => console.log(stage, percent) },
  * );
  *
- * console.log(result.manifests.dash.blobName); // 'abc123/manifest.mpd'
+ * console.log(result.manifests.dash); // 'manifest.mpd'
  * ```
  */
 export { ServiceVideoEncoding } from './service-video-encoding.ts';

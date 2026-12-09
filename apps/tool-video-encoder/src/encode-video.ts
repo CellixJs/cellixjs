@@ -1,15 +1,12 @@
-import { type EncodeVideoResult, ServiceVideoEncoding, type ServiceVideoEncodingOptions, VideoEncodingError, type VideoEncodingProgress } from '@cellix/tool-video-encoder-seedwork';
+import { blobEncodeJob, type EncodeVideoResult, ServiceVideoEncoding, type ServiceVideoEncodingOptions, VideoEncodingError, type VideoEncodingProgress } from '@cellix/tool-video-encoder-seedwork';
 import { createApiBlobStorage } from './api-blob-storage.ts';
-
-type BlobTransfers = ServiceVideoEncodingOptions['blobStorage'];
-
 import type { EncoderApiClient } from './api-client.ts';
 
 interface EncodeVideoOptions {
 	api: EncoderApiClient;
 	videoId: string;
 	/** Executable paths and working directory for ffmpeg, ffprobe, and shaka-packager. */
-	tools?: Omit<ServiceVideoEncodingOptions, 'blobStorage'>;
+	tools?: ServiceVideoEncodingOptions;
 	signal?: AbortSignal;
 	onProgress?: (progress: VideoEncodingProgress) => void;
 	fetch?: typeof fetch;
@@ -38,27 +35,16 @@ const UNRECORDED_FAILURES = new Set(['aborted', 'tool-unavailable']);
  */
 export async function encodeVideo(options: EncodeVideoOptions): Promise<EncodeVideoResult> {
 	const { api, videoId } = options;
-	// Bound once the API has started encoding and issued the source link.
-	let transfers: BlobTransfers | undefined;
-	const bound = (): BlobTransfers => {
-		if (!transfers) {
-			throw new Error('Blob transfers are not available before encoding starts');
-		}
-		return transfers;
-	};
-	const service = new ServiceVideoEncoding({
-		...options.tools,
-		blobStorage: {
-			downloadToFile: (request) => bound().downloadToFile(request),
-			uploadFile: (request) => bound().uploadFile(request),
-		},
-	});
+	const service = new ServiceVideoEncoding(options.tools);
+	// Set once the API has marked the video ENCODING, so failures after that are recorded.
+	let started = false;
 
 	try {
 		// Check the tools first, so a machine without ffmpeg never marks the video ENCODING.
 		const encoder = await service.startUp();
 		const start = await api.startEncoding(videoId);
-		transfers = createApiBlobStorage({
+		started = true;
+		const blobStorage = createApiBlobStorage({
 			api,
 			videoId,
 			sourceUrl: start.sourceUrl,
@@ -66,34 +52,30 @@ export async function encodeVideo(options: EncodeVideoOptions): Promise<EncodeVi
 			...(options.fetch ? { fetch: options.fetch } : {}),
 		});
 		const result = await encoder.encode(
-			{
+			blobEncodeJob(blobStorage, {
 				// The source address is not used: the API blob storage downloads from the read link.
 				source: { containerName: 'source', blobName: 'source' },
 				destination: { containerName: start.outputContainerName, prefix: start.outputPrefix },
-			},
+			}),
 			{
 				...(options.signal ? { signal: options.signal } : {}),
 				...(options.onProgress ? { onProgress: options.onProgress } : {}),
 			},
 		);
 		await api.recordSucceeded(videoId, {
-			dashManifestPath: relativeTo(start.outputPrefix, result.manifests.dash.blobName),
-			hlsManifestPath: relativeTo(start.outputPrefix, result.manifests.hls.blobName),
+			dashManifestPath: result.manifests.dash,
+			hlsManifestPath: result.manifests.hls,
 			durationSeconds: result.durationSeconds,
 			// The short side of each rendition, so portrait video reads as 1080p, 720p, and so on.
 			renditionHeights: result.renditions.map((rendition) => Math.min(rendition.width, rendition.height)),
 		});
 		return result;
 	} catch (error) {
-		if (transfers && error instanceof VideoEncodingError && !UNRECORDED_FAILURES.has(error.code)) {
+		if (started && error instanceof VideoEncodingError && !UNRECORDED_FAILURES.has(error.code)) {
 			await api.recordFailed(videoId, { code: error.code, message: error.message.slice(0, 2000) });
 		}
 		throw error;
 	} finally {
 		await service.shutDown();
 	}
-}
-
-function relativeTo(prefix: string, blobName: string): string {
-	return blobName.startsWith(prefix) ? blobName.slice(prefix.length) : blobName;
 }

@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
-import type { ServiceVideoEncodingOptions } from '@cellix/tool-video-encoder-seedwork';
+import type { blobEncodeJob } from '@cellix/tool-video-encoder-seedwork';
 import type { EncoderApiClient } from './api-client.ts';
 
-type BlobTransfers = ServiceVideoEncodingOptions['blobStorage'];
+type BlobTransfers = Parameters<typeof blobEncodeJob>[0];
 
 interface ApiBlobStorageOptions {
 	api: Pick<EncoderApiClient, 'requestOutputUploads'>;
@@ -34,7 +34,7 @@ class StorageRequestError extends Error {
 }
 
 /**
- * The blob operations `ServiceVideoEncoding` needs, backed by links issued by
+ * The blob operations `blobEncodeJob` needs, backed by links issued by
  * the API instead of storage credentials: the original is downloaded with its
  * read link, and each output file is uploaded with a write link requested for
  * exactly that file. Upload-link requests are batched, since one encode writes

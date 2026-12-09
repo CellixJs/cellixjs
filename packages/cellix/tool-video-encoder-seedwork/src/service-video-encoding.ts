@@ -1,14 +1,13 @@
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 import type { ServiceBase } from '@cellix/api-services-spec';
 import { DASH_MANIFEST, type EncodingPlan, ffmpegEncodeArgs, HLS_MANIFEST, packagerArgs, planEncoding } from './encoding-plan.ts';
-import type { EncodeVideoOptions, EncodeVideoRequest, EncodeVideoResult, ServiceVideoEncodingOptions, VideoEncoding, VideoEncodingStage } from './interfaces.ts';
+import type { EncodeVideoJob, EncodeVideoOptions, EncodeVideoResult, ServiceVideoEncodingOptions, VideoEncoding, VideoEncodingStage } from './interfaces.ts';
 import { ffprobeArgs, parseProbeOutput, type SourceInfo } from './probe-source.ts';
 import { ProcessFailure, runProcess } from './run-process.ts';
 import { VideoEncodingError, type VideoEncodingErrorCode } from './video-encoding-error.ts';
 
-const UPLOAD_CONCURRENCY = 8;
 const REQUIRED_ENCODERS = ['libx264', 'aac'] as const;
 
 interface ToolPaths {
@@ -28,7 +27,7 @@ export class ServiceVideoEncoding implements ServiceBase<VideoEncoding>, VideoEn
 	private readonly jobs = new Set<Job>();
 	private started = false;
 
-	constructor(options: ServiceVideoEncodingOptions) {
+	constructor(options: ServiceVideoEncodingOptions = {}) {
 		this.options = options;
 		this.tools = {
 			ffmpeg: options.ffmpegPath ?? 'ffmpeg',
@@ -62,7 +61,7 @@ export class ServiceVideoEncoding implements ServiceBase<VideoEncoding>, VideoEn
 		await Promise.allSettled(running.map((job) => job.done));
 	}
 
-	public async encode(request: EncodeVideoRequest, options: EncodeVideoOptions = {}): Promise<EncodeVideoResult> {
+	public async encode(job: EncodeVideoJob, options: EncodeVideoOptions = {}): Promise<EncodeVideoResult> {
 		if (!this.started) {
 			throw new Error('ServiceVideoEncoding is not started - call startUp() before encode()');
 		}
@@ -74,18 +73,18 @@ export class ServiceVideoEncoding implements ServiceBase<VideoEncoding>, VideoEn
 		const forwardAbort = () => controller.abort();
 		options.signal?.addEventListener('abort', forwardAbort, { once: true });
 
-		const done = this.runJob(request, options, controller.signal);
-		const job: Job = { controller, done };
-		this.jobs.add(job);
+		const done = this.runJob(job, options, controller.signal);
+		const running: Job = { controller, done };
+		this.jobs.add(running);
 		try {
 			return await done;
 		} finally {
-			this.jobs.delete(job);
+			this.jobs.delete(running);
 			options.signal?.removeEventListener('abort', forwardAbort);
 		}
 	}
 
-	private async runJob(request: EncodeVideoRequest, options: EncodeVideoOptions, signal: AbortSignal): Promise<EncodeVideoResult> {
+	private async runJob(job: EncodeVideoJob, options: EncodeVideoOptions, signal: AbortSignal): Promise<EncodeVideoResult> {
 		const report = (stage: VideoEncodingStage, percent: number) => {
 			try {
 				options.onProgress?.({ stage, percent });
@@ -99,9 +98,8 @@ export class ServiceVideoEncoding implements ServiceBase<VideoEncoding>, VideoEn
 		const jobDir = await mkdtemp(join(baseDir, 'cellix-video-encoding-'));
 
 		try {
-			const sourcePath = join(jobDir, 'source');
 			report('downloading', 0);
-			await this.download(request, sourcePath, signal);
+			const sourcePath = await this.step('storage-failed', () => job.getSourceFile({ workDir: jobDir, signal }));
 			report('downloading', 100);
 
 			report('probing', 0);
@@ -117,16 +115,12 @@ export class ServiceVideoEncoding implements ServiceBase<VideoEncoding>, VideoEn
 			await this.runTool(this.tools.packager, packagerArgs(plan), 'packaging-failed', signal, { cwd: jobDir });
 			report('packaging', 100);
 
-			const prefix = normalizePrefix(request.destination.prefix);
 			report('uploading', 0);
-			await this.upload(join(jobDir, 'out'), request.destination.containerName, prefix, signal, (percent) => report('uploading', percent));
+			await this.step('storage-failed', () => job.onEncoded(join(jobDir, 'out'), { signal, onPercent: (percent) => report('uploading', percent) }));
 			report('uploading', 100);
 
 			return {
-				manifests: {
-					dash: { containerName: request.destination.containerName, blobName: `${prefix}${DASH_MANIFEST}` },
-					hls: { containerName: request.destination.containerName, blobName: `${prefix}${HLS_MANIFEST}` },
-				},
+				manifests: { dash: DASH_MANIFEST, hls: HLS_MANIFEST },
 				durationSeconds: source.durationSeconds,
 				renditions: plan.renditions.map(({ width, height, videoBitrateKbps }) => ({ width, height, videoBitrateKbps })),
 				hasAudio: plan.hasAudio,
@@ -142,13 +136,12 @@ export class ServiceVideoEncoding implements ServiceBase<VideoEncoding>, VideoEn
 		}
 	}
 
-	private async download(request: EncodeVideoRequest, filePath: string, signal: AbortSignal): Promise<void> {
-		const { containerName, blobName } = request.source;
+	/** Runs a job callback, keeping its `VideoEncodingError` and wrapping anything else in `failureCode`. */
+	private async step<T>(failureCode: VideoEncodingErrorCode, callback: () => Promise<T>): Promise<T> {
 		try {
-			await this.options.blobStorage.downloadToFile({ containerName, blobName, filePath, abortSignal: signal });
+			return await callback();
 		} catch (error) {
-			const notFound = (error as { statusCode?: unknown } | null)?.statusCode === 404;
-			throw new VideoEncodingError(notFound ? 'source-not-found' : 'storage-failed', `Could not download source ${containerName}/${blobName}`, { cause: error });
+			throw error instanceof VideoEncodingError ? error : new VideoEncodingError(failureCode, (error as Error).message, { cause: error });
 		}
 	}
 
@@ -176,35 +169,6 @@ export class ServiceVideoEncoding implements ServiceBase<VideoEncoding>, VideoEn
 		});
 	}
 
-	/** Uploads segments and media playlists first and the two top-level manifests last. */
-	private async upload(outDir: string, containerName: string, prefix: string, signal: AbortSignal, onPercent: (percent: number) => void): Promise<void> {
-		const files = (await listFiles(outDir)).map((path) => relative(outDir, path).split(sep).join('/'));
-		const manifests = [DASH_MANIFEST, HLS_MANIFEST].filter((name) => files.includes(name));
-		const media = files.filter((name) => !manifests.includes(name));
-		let uploaded = 0;
-
-		const uploadOne = async (name: string) => {
-			try {
-				await this.options.blobStorage.uploadFile({
-					containerName,
-					blobName: `${prefix}${name}`,
-					filePath: join(outDir, name),
-					httpHeaders: { blobContentType: contentTypeOf(name) },
-					abortSignal: signal,
-				});
-			} catch (error) {
-				throw new VideoEncodingError('storage-failed', `Could not upload ${containerName}/${prefix}${name}`, { cause: error });
-			}
-			uploaded += 1;
-			onPercent(Math.floor((uploaded / files.length) * 100));
-		};
-
-		await runWithConcurrency(media, UPLOAD_CONCURRENCY, uploadOne);
-		for (const name of manifests) {
-			await uploadOne(name);
-		}
-	}
-
 	private async verifyTool(command: string, args: string[]): Promise<string> {
 		try {
 			return await runProcess(command, args);
@@ -223,52 +187,5 @@ export class ServiceVideoEncoding implements ServiceBase<VideoEncoding>, VideoEn
 			const code = error instanceof ProcessFailure && error.kind === 'spawn' ? 'tool-unavailable' : failureCode;
 			throw new VideoEncodingError(code, (error as Error).message, { cause: error });
 		}
-	}
-}
-
-function normalizePrefix(prefix: string): string {
-	return prefix === '' || prefix.endsWith('/') ? prefix : `${prefix}/`;
-}
-
-function contentTypeOf(name: string): string {
-	if (name.endsWith('.mpd')) {
-		return 'application/dash+xml';
-	}
-	if (name.endsWith('.m3u8')) {
-		return 'application/vnd.apple.mpegurl';
-	}
-	if (name.endsWith('.vtt')) {
-		return 'text/vtt';
-	}
-	return name.startsWith('audio/') ? 'audio/mp4' : 'video/mp4';
-}
-
-async function listFiles(dir: string): Promise<string[]> {
-	const entries = await readdir(dir, { withFileTypes: true, recursive: true });
-	return entries
-		.filter((entry) => entry.isFile())
-		.map((entry) => join(entry.parentPath, entry.name))
-		.sort();
-}
-
-/** Runs `task` over `items` with bounded concurrency, stopping new work after the first failure. */
-async function runWithConcurrency<T>(items: T[], concurrency: number, task: (item: T) => Promise<void>): Promise<void> {
-	const queue = [...items];
-	let failure: { error: unknown } | undefined;
-
-	const worker = async () => {
-		while (!failure && queue.length > 0) {
-			const item = queue.shift() as T;
-			try {
-				await task(item);
-			} catch (error) {
-				failure ??= { error };
-			}
-		}
-	};
-
-	await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
-	if (failure) {
-		throw failure.error;
 	}
 }
