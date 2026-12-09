@@ -36,7 +36,7 @@ pnpm run dev:video-encoder list
 pnpm run dev:video-encoder encode --all
 ```
 
-This points the encoder at this worktree's API and mock staff sign-in. Sign in as `tech.admin@ownercommunity.onmicrosoft.com` with password `password`.
+This points the encoder at the API and mock staff sign-in started by `pnpm run dev`. If you started the stack with `pnpm run dev:worktree`, use `pnpm run dev:video-encoder:worktree` instead, for example `pnpm run dev:video-encoder:worktree encode --all`. Sign in as `tech.admin@ownercommunity.onmicrosoft.com` with password `password`.
 
 ## Configuration
 
