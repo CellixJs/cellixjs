@@ -1,6 +1,7 @@
-import { exportJWK, generateKeyPair, type KeyLike } from 'jose';
+import type { KeyLike } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { buildTokenResponse } from './jwt.ts';
+import { generateSigningKey } from './signing-key.ts';
 
 interface TestIdTokenPayload {
 	iss: string;
@@ -10,8 +11,7 @@ interface TestIdTokenPayload {
 
 describe('jwt.buildTokenResponse', () => {
 	it('signs id_token and access_token and preserves claims', async () => {
-		const { publicKey, privateKey } = await generateKeyPair('RS256');
-		const publicJwk = await exportJWK(publicKey);
+		const { privateKey, publicJwk } = await generateSigningKey();
 		const profile = { aud: 'test-aud', sub: 'user-123', email: 'u@example.com' } as Parameters<typeof buildTokenResponse>[0];
 
 		const tokens = await buildTokenResponse(profile, privateKey as unknown as KeyLike, { alg: 'RS256', kid: publicJwk.kid ?? 'mock-key' }, 'http://localhost:9100');

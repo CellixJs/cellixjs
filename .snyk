@@ -94,8 +94,8 @@ ignore:
         created: '2026-03-12T12:35:00.000Z'
   'SNYK-JS-UUID-16133035':
     - '* > uuid@8.3.2':
-        reason: 'Transitive dependency in Docusaurus and Azurite dev-only stacks; no compatible fix path available yet from upstream.'
-        expires: '2026-10-23T00:00:00.000Z'
+        reason: 'Transitive dependency in Docusaurus (webpack-dev-server > sockjs) and Azurite dev-only stacks; fixed only in uuid 11+, which sockjs does not accept.'
+        expires: '2027-01-08T00:00:00.000Z'
         created: '2026-04-23T00:00:00.000Z'
     - '* > uuid':
         reason: 'Transitive dependency in Azurite and related dev/test stacks; forcing uuid to 11.1.1 or 14.0.0 breaks packages that import legacy uuid subpaths such as uuid/v4.'
@@ -234,10 +234,144 @@ ignore:
         reason: 'No fixed version is published (latest is 1.1.3, also affected). Reached only through Docusaurus front-matter parsing (gray-matter > js-yaml > argparse) when building the docs site; formats repository-controlled strings.'
         expires: '2027-01-07T00:00:00.000Z'
         created: '2026-10-07T00:00:00.000Z'
+  'SNYK-JS-GRAPHQLTOOLSUTILS-21460660':
+    - '* > @graphql-tools/utils':
+        reason: 'Fixed only in 12.x, which @apollo/server 5 does not support. The vulnerable mergeIncrementalResult path is only reached for @defer/@stream incremental delivery, which no schema or client here uses; remove with the Apollo Server upgrade.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-CSSWHAT-24019606':
+    - '* > css-what':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 8.x, which the Docusaurus CSS minifier does not accept; it parses repository-authored CSS.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-CSSWHAT-24019615':
+    - '* > css-what':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 8.x, which the Docusaurus CSS minifier does not accept; it parses repository-authored CSS.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-CSSWHAT-24019618':
+    - '* > css-what':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 8.x, which the Docusaurus CSS minifier does not accept; it parses repository-authored CSS.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-DIFF-24169313':
+    - '* > diff':
+        reason: 'Test tooling only (@cucumber/cucumber and @serenity-js used by @cellix/serenity-framework acceptance tests); never shipped. No fixed version is published; it formats assertion failure diffs of our own test output.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-DOMUTILS-23745866':
+    - '* > domutils':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 4.x, which the Docusaurus HTML toolchain does not accept; it processes repository-authored pages.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-DOMUTILS-23745867':
+    - '* > domutils':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 4.x, which the Docusaurus HTML toolchain does not accept; it processes repository-authored pages.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-DOMUTILS-23745869':
+    - '* > domutils':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 4.x, which the Docusaurus HTML toolchain does not accept; it processes repository-authored pages.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-DOMUTILS-23745872':
+    - '* > domutils':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 4.x, which the Docusaurus HTML toolchain does not accept; it processes repository-authored pages.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-DOMUTILS-23745877':
+    - '* > domutils':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 4.x, which the Docusaurus HTML toolchain does not accept; it processes repository-authored pages.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-DOMUTILS-23745880':
+    - '* > domutils':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 4.x, which the Docusaurus HTML toolchain does not accept; it processes repository-authored pages.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-FLAT-22148819':
+    - '* > flat':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. No fixed version is published; it flattens repository-authored webpack and Babel config.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-GLOB-23184399':
+    - '* > glob':
+        reason: 'Test tooling only (@cucumber/cucumber and @serenity-js used by @cellix/serenity-framework acceptance tests); never shipped. Fixed only in 14.x, which @cucumber/cucumber 12 does not accept; it globs repository feature and step paths.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-GLOB-23745862':
+    - '* > glob':
+        reason: 'Test tooling only (@cucumber/cucumber and @serenity-js used by @cellix/serenity-framework acceptance tests); never shipped. Fixed only in 14.x, which @cucumber/cucumber 12 does not accept; it globs repository feature and step paths.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-MINIMATCH-22111072':
+    - '* > minimatch':
+        reason: 'Reached through @cucumber/cucumber test tooling and the Docusaurus serve-handler; never shipped. Fixed only in 11.x, which neither accepts; patterns are repository-authored.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-MINIMATCH-23184402':
+    - '* > minimatch':
+        reason: 'Test tooling only (@cucumber/cucumber and @serenity-js used by @cellix/serenity-framework acceptance tests); never shipped. Fixed only in 11.x, which glob 13 under @cucumber/cucumber 12 does not accept; patterns are repository-authored.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-MONGODB-22566493':
+    - '* > mongodb':
+        reason: 'Fixed only in driver 7.x, which mongoose 8 does not support (it requires ~6.20); remove with the mongoose 9 upgrade.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-MONGODB-22958511':
+    - '* > mongodb':
+        reason: 'Fixed only in driver 7.x, which mongoose 8 does not support (it requires ~6.20); remove with the mongoose 9 upgrade.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-MONGODB-22958515':
+    - '* > mongodb':
+        reason: 'Fixed only in driver 7.x, which mongoose 8 does not support (it requires ~6.20); remove with the mongoose 9 upgrade.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-MONGODB-24171110':
+    - '* > mongodb':
+        reason: 'SRV validation issue, fixed only in driver 7.8, which mongoose 8 does not support. Only reached through mongodb+srv:// connection strings; every connection string here is mongodb://. Remove with the mongoose 9 upgrade.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-OPEN-22112123':
+    - '* > open':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 11.x, which Docusaurus and webpack-dev-server do not accept; it opens the local docs URL in a browser.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-PARSE5-22742152':
+    - '* > parse5':
+        reason: 'Reached through Docusaurus MDX (repository-authored Markdown) and the Storybook vitest browser runner; never shipped. Fixed only in 8.x, which neither accepts.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-PICOMATCH-23050693':
+    - '* > picomatch':
+        reason: 'Reached through @serenity-js test tooling and the Docusaurus file watchers; never shipped. No fixed version is published; patterns are repository-authored.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-PROTOBUFJS-23786811':
+    - '* > protobufjs':
+        reason: 'No fixed version is published. Reached through the OpenTelemetry gRPC log exporter, which encodes telemetry the API itself produces.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-TINYPOOL-23049706':
+    - '* > tinypool':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 2.x, which Docusaurus does not support; same reason as GHSA-5gmw-xhrv-c9v3 in pnpm-workspace.yaml.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
+  'SNYK-JS-TINYPOOL-23049738':
+    - '* > tinypool':
+        reason: 'Docusaurus (apps/docs) build and dev-server toolchain only; runs on developer machines and in the docs build, never in the API or the shipped apps. Fixed only in 2.x, which Docusaurus does not support; same reason as GHSA-5gmw-xhrv-c9v3 in pnpm-workspace.yaml.'
+        expires: '2027-01-08T00:00:00.000Z'
+        created: '2026-12-09T00:00:00.000Z'
 exclude:
   code:
     # RFC 8252 loopback redirect listener for staff sign-in in the video encoder. It must be
     # plain http on 127.0.0.1 (identity providers only allow http for loopback redirects); the
     # traffic never leaves the machine and the code is bound to a PKCE verifier. Keep this file
     # limited to the listener so the exclusion stays narrow.
-    - packages/ocom/video-encoder-client/src/loopback-redirect.ts
+    - packages/cellix/tool-video-encoder-seedwork/src/loopback-redirect.ts
+    # RS256 signing key for the local mock OIDC issuer (dev and test only). OIDC requires clients to
+    # support RS256, so the mock must sign with RSA like real identity providers; Snyk Code flags RSA as
+    # non-post-quantum. Keep this file limited to key generation so the exclusion stays narrow.
+    - packages/cellix/server-oauth2-mock-seedwork/src/signing-key.ts

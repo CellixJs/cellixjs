@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { exportJWK, generateKeyPair, errors as joseErrors, jwtVerify } from 'jose';
+import { errors as joseErrors, jwtVerify } from 'jose';
 import { buildEffectiveProfile, buildRedirectWithCode, extractClaimsFromPayload, normalizeUserInfo } from './helpers.ts';
 import { buildTokenResponse } from './jwt.ts';
 import { debugLog } from './logger.ts';
 import { createLoginHandlers } from './login-handlers.ts';
+import { generateSigningKey } from './signing-key.ts';
 import { createTtlStore } from './ttl-store.ts';
 import type { MockOAuth2PortalConfig, MockOAuth2UserStore } from './types.ts';
 import { AUTH_CODE_PREFIX, normalizeOrigin, normalizeUrl } from './utils.ts';
@@ -44,11 +45,7 @@ export const AUTH_CODE_TTL_MS = 10 * 60 * 1000;
 export async function buildOidcRouter(issuerBaseUrl: string, config: MockOAuth2PortalConfig): Promise<express.Router> {
 	const router = express.Router();
 
-	const { publicKey, privateKey } = await generateKeyPair('RS256');
-	const publicJwk = await exportJWK(publicKey);
-	publicJwk.use = 'sig';
-	publicJwk.alg = 'RS256';
-	publicJwk.kid = publicJwk.kid || 'mock-key';
+	const { publicKey, privateKey, publicJwk } = await generateSigningKey();
 
 	const cachedUserProfile = config.getUserProfile();
 	// Auth code store: maps one-time auth codes to selected sub, redirectUri, and OIDC nonce

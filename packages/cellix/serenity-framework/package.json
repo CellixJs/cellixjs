@@ -119,7 +119,7 @@
 		"@serenity-js/core": "catalog:",
 		"graphql": "catalog:",
 		"graphql-depth-limit": "^1.1.0",
-		"happy-dom": "^20.9.0",
+		"happy-dom": "^21.0.4",
 		"mongodb": "catalog:"
 	},
 	"peerDependencies": {
