@@ -28,7 +28,7 @@
 	"dependencies": {
 		"@apollo/server": "catalog:",
 		"@cellix/api-services-spec": "workspace:*",
-		"@opentelemetry/api": "1.9.0",
+		"@opentelemetry/api": "catalog:",
 		"graphql": "catalog:",
 		"graphql-depth-limit": "^1.1.0",
 		"graphql-middleware": "^6.1.35"
