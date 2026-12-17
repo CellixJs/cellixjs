@@ -33,6 +33,9 @@ catalogs:
     '@cucumber/pretty-formatter':
       specifier: 1.0.1
       version: 1.0.1
+    '@opentelemetry/api':
+      specifier: 1.9.0
+      version: 1.9.0
     '@serenity-js/assertions':
       specifier: 3.43.0
       version: 3.43.0
@@ -347,7 +350,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ocom/service-token-validation
       '@opentelemetry/api':
-        specifier: 1.9.0
+        specifier: 'catalog:'
         version: 1.9.0
     devDependencies:
       '@cellix/config-rolldown':
@@ -764,7 +767,7 @@ importers:
         specifier: workspace:*
         version: link:../api-services-spec
       '@opentelemetry/api':
-        specifier: 1.9.0
+        specifier: 'catalog:'
         version: 1.9.0
     devDependencies:
       '@cellix/config-typescript':
@@ -893,7 +896,7 @@ importers:
         specifier: workspace:*
         version: link:../domain-seedwork
       '@opentelemetry/api':
-        specifier: ^1.9.0
+        specifier: 'catalog:'
         version: 1.9.0
     devDependencies:
       '@cellix/config-typescript':
@@ -1213,7 +1216,7 @@ importers:
         specifier: 'catalog:'
         version: 12.31.0
       '@opentelemetry/api':
-        specifier: 1.9.0
+        specifier: 'catalog:'
         version: 1.9.0
       ajv:
         specifier: ^8.12.0
@@ -1973,7 +1976,7 @@ importers:
         specifier: workspace:*
         version: link:../../cellix/api-services-spec
       '@opentelemetry/api':
-        specifier: 1.9.0
+        specifier: 'catalog:'
         version: 1.9.0
       graphql:
         specifier: 'catalog:'
@@ -2072,7 +2075,7 @@ importers:
         specifier: workspace:*
         version: link:../../cellix/api-services-spec
       '@opentelemetry/api':
-        specifier: 1.9.0
+        specifier: 'catalog:'
         version: 1.9.0
       '@opentelemetry/instrumentation-dataloader':
         specifier: 0.17.0

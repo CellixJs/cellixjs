@@ -28,7 +28,7 @@
 	"dependencies": {
 		"@azure/functions": "catalog:",
 		"@cellix/api-services-spec": "workspace:*",
-		"@opentelemetry/api": "1.9.0"
+		"@opentelemetry/api": "catalog:"
 	},
 	"devDependencies": {
 		"@cellix/config-typescript": "workspace:*",
